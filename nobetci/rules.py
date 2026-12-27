@@ -53,8 +53,9 @@ RULES = [
          r"(/shell\.php|[?&](cmd|exec)=|system\(|passthru\(|/c99\.php|/r57\.php|/webshell)", 1, "BAN", "90d"),
     Rule("PATH_TRAVERSAL", "Path traversal", "HIGH", "access",
          r"((\.\./){2,}|(\.\.\\){2,}|/etc/passwd|/proc/self/environ)", 1, "BAN", "7d"),
-    Rule("SCANNER", "Attack tool", "CRITICAL", "access",
-         r"(sqlmap|nikto|masscan|zgrab|nuclei|dirbuster|gobuster|wpscan)", 1, "BAN", "30d", field="agent"),
+    # Only the user agent: one hit may be a whole NAT, so the ban is short
+    Rule("SCANNER", "Attack tool", "HIGH", "access",
+         r"(sqlmap|nikto|masscan|zgrab|nuclei|dirbuster|gobuster|wpscan)", 1, "BAN", "1d", field="agent"),
     Rule("XSS", "XSS attempt", "HIGH", "access",
          r"(<script|javascript:|onerror\s*=|onload\s*=|document\.cookie)", 1, "ASK", "1d"),
     Rule("SENSITIVE_FILE", "Sensitive file probe", "MEDIUM", "access",

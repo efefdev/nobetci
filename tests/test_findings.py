@@ -43,6 +43,15 @@ class SshSourceTest(unittest.TestCase):
         self.assertIsNone(rules.ssh_source("sshd[1]: Server listening on 0.0.0.0"))
 
 
+class ScannerTest(unittest.TestCase):
+    """B-08: a user agent alone gets a short ban, as one hit may be a whole NAT."""
+
+    def test_short_ban(self):
+        batch = logs.Logs(since=datetime.now(), access=[access_line("45.33.2.9", "GET / HTTP/1.1", agent="nikto")])
+        found = rules.apply(batch, make_config("/tmp"))
+        self.assertEqual([(d.rule_id, d.ban) for d in found], [("SCANNER", timedelta(days=1))])
+
+
 class TrapPathTest(unittest.TestCase):
     """B-16: every spelling nginx serves as /.env must hit the trap."""
 
