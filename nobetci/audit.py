@@ -5,6 +5,7 @@ finding says how to fix it by hand.
 import glob
 import os
 import re
+import stat
 import subprocess
 from dataclasses import dataclass
 from datetime import datetime
@@ -13,6 +14,9 @@ from nobetci import firewall
 from nobetci.config import find_config_path
 
 COMMON_PORTS = {22, 80, 443}
+# What normally listens on the common ports; anything else there is reported
+EXPECTED_ON = {22: ("sshd",), 80: ("nginx",), 443: ("nginx",)}
+UDP_CLIENT_PORTS = {68, 546}  # DHCP clients
 
 
 @dataclass
@@ -49,7 +53,8 @@ def check_ssh_password(sshd):
 
 
 def check_ssh_root(sshd):
-    title = {"tr": "SSH root girişi kapalı", "en": "SSH root login disabled"}
+    # prohibit-password still lets root in with a key, so this only claims "no password"
+    title = {"tr": "SSH root parola ile giremiyor", "en": "SSH root cannot log in with a password"}
     if sshd is None:
         return Finding("ssh_root", title, None)
     value = sshd.get("permitrootlogin", "")
@@ -68,21 +73,35 @@ def check_ufw():
 
 def check_ports():
     title = {"tr": "Gereksiz açık port yok", "en": "No unexpected open ports"}
-    code, out = _run(["ss", "-H", "-tlnp"])
+    code, out = _run(["ss", "-H", "-tulnp"])
     if code != 0:
         return Finding("ports", title, None)
     exposed = set()
     for line in out.splitlines():
         cols = line.split()
+        if cols and cols[0] in ("tcp", "udp"):
+            proto, cols = cols[0], cols[1:]
+        else:
+            proto = "tcp"
         if len(cols) < 4:
             continue
         addr = cols[3]
         host, _, port = addr.rpartition(":")
         if host.strip("[]") in ("127.0.0.1", "::1") or host.startswith("127.") or "%lo" in host:
             continue
-        if port.isdigit() and int(port) not in COMMON_PORTS:
-            proc = re.search(r'"([^"]+)"', line)
-            exposed.add(f"{port}{'/' + proc.group(1) if proc else ''}")
+        if not port.isdigit():
+            continue
+        port = int(port)
+        proc = re.search(r'"([^"]+)"', line)
+        name = proc.group(1) if proc else ""
+        label = f"{port}/{proto}{'/' + name if name else ''}"
+        if proto == "udp":
+            if port not in UDP_CLIENT_PORTS:
+                exposed.add(label)
+        elif port not in COMMON_PORTS:
+            exposed.add(label)
+        elif name and not name.startswith(EXPECTED_ON[port]):
+            exposed.add(label)
     return Finding("ports", title, not exposed, ", ".join(sorted(exposed)),
                    "ufw deny <port>  ya da servisi 127.0.0.1'e bağla / or bind it to 127.0.0.1")
 
@@ -133,13 +152,38 @@ def check_blocklist(config):
                    f"include {config['BLOCKLIST_PATH']};  (server bloğu)")
 
 
+def config_file_problems(path):
+    """Why the config file is not root-only, as a list of short reasons."""
+    problems = []
+    try:
+        st = os.lstat(path)
+    except OSError as exc:
+        return [str(exc)]
+    if stat.S_ISLNK(st.st_mode):
+        problems.append("symlink")
+    elif not stat.S_ISREG(st.st_mode):
+        problems.append("not a regular file")
+    if st.st_uid != 0:
+        problems.append(f"owner uid {st.st_uid}")
+    if st.st_mode & 0o077:
+        problems.append(f"mode {oct(st.st_mode & 0o777)}")
+    try:
+        dst = os.lstat(os.path.dirname(path) or ".")
+        if dst.st_uid != 0 or dst.st_mode & 0o022:
+            problems.append(f"directory owner uid {dst.st_uid} mode {oct(dst.st_mode & 0o777)}")
+    except OSError:
+        pass
+    return problems
+
+
 def check_config_mode():
     title = {"tr": "config.env yalnızca root okuyabiliyor", "en": "config.env readable by root only"}
     path = find_config_path()
     if not path:
         return Finding("config_mode", title, None)
-    mode = os.stat(path).st_mode & 0o777
-    return Finding("config_mode", title, mode & 0o077 == 0, oct(mode), f"chmod 600 {path}")
+    problems = config_file_problems(path)
+    return Finding("config_mode", title, not problems, ", ".join(problems),
+                   f"chown root:root {path} && chmod 600 {path}")
 
 
 def run(config):

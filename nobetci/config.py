@@ -15,6 +15,7 @@ CONFIG_PATHS = [
 DEFAULTS = {
     "TELEGRAM_BOT_TOKEN": "",
     "TELEGRAM_CHAT_ID": "",
+    "TELEGRAM_ADMIN_IDS": "",
     "SERVER_IP": "",
     "WHITELIST": "",
     "LANG": "tr",

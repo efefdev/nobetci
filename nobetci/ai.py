@@ -5,9 +5,11 @@ Logs are attacker-controlled text. They are masked, fenced in <logs> tags and
 the model is told they are data, and nothing the model writes can trigger a
 ban by itself: bans only ever come from the rule engine.
 """
+import ipaddress
 import json
 import re
 import urllib.error
+import urllib.parse
 from datetime import datetime
 
 from nopanic import deadline, time_remaining
@@ -59,13 +61,56 @@ shell commands, scripts or URLs. Plain text only, no Markdown."""
 LANGUAGES = {"tr": "Turkish", "en": "English"}
 
 
+_IPV6_CANDIDATE = re.compile(r"(?<![0-9A-Za-z:.])[0-9A-Fa-f]{0,4}(?::[0-9A-Fa-f]{0,4}){2,7}(?![0-9A-Za-z:])")
+_SECRET_KEY = (r"[\w.-]*(?:pass(?:word|wd)?|pwd|token|secret|api[_-]?key|session(?:[_-]?id)?|sessid|sid|"
+               r"auth|signature|sig|otp|credentials?)")
+_SECRET_PAIR = re.compile(
+    rf"""(?i)(["']?)\b({_SECRET_KEY})\1(\s*(?:=|:|%3d)\s*)("[^"]*"|'[^']*'|[^\s&"',;}}]+)""")
+
+
+def _mask_ipv6(m):
+    text = m.group(0)
+    try:
+        ip = ipaddress.IPv6Address(text)
+    except ValueError:
+        return text
+    if ip.is_loopback or ip.is_unspecified:
+        return text
+    return ":".join(format(int(h, 16), "x") for h in ip.exploded.split(":")[:2]) + ":x"
+
+
+def _mask_pair(m):
+    value = m.group(4)
+    quote = value[0] if value[:1] in ("'", '"') else ""
+    return f"{m.group(1)}{m.group(2)}{m.group(1)}{m.group(3)}{quote}[masked]{quote}"
+
+
 def mask(text):
+    """Hide addresses, e-mails and secrets before anything leaves the server."""
+    text = re.sub(r"(?i)\b(cookie|set-cookie)(\s*:\s*)[^\n]*", r"\1\2[masked]", text)
+    text = re.sub(r"(?i)\b(bearer|basic|digest)\s+[a-z0-9._~+/=-]+", r"\1 [masked]", text)
+    text = re.sub(r"\beyJ[\w-]+\.[\w-]+\.[\w-]*", "[jwt]", text)
+    text = _SECRET_PAIR.sub(_mask_pair, text)
+    text = re.sub(r"(?i)[a-z0-9._%+-]+(?:@|%40)[a-z0-9.-]+\.[a-z]{2,}", "[email]", text)
     text = re.sub(r"\b((?:\d{1,3}\.){3})\d{1,3}\b", r"\1x", text)
-    text = re.sub(r"\b([0-9a-fA-F]{1,4}:[0-9a-fA-F]{1,4}:)[0-9a-fA-F:]{2,}\b", r"\1x", text)
-    text = re.sub(r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}", "[email]", text)
-    text = re.sub(r"(?i)\b(password|passwd|pass|pwd|token|api_key|apikey|secret)=[^\s&\"]*", r"\1=[masked]", text)
-    text = re.sub(r"(?i)bearer\s+[a-z0-9._~+/=-]+", "Bearer [masked]", text)
+    text = _IPV6_CANDIDATE.sub(_mask_ipv6, text)
     return text
+
+
+def transport_ok(base_url):
+    """Logs leave the server only over HTTPS, or in plain HTTP to this machine."""
+    parsed = urllib.parse.urlsplit(base_url)
+    if parsed.scheme == "https":
+        return True
+    if parsed.scheme != "http":
+        return False
+    host = (parsed.hostname or "").lower()
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
 
 
 def describe_error(exc):
@@ -114,7 +159,7 @@ class AI:
 
     @property
     def enabled(self):
-        if not self.base_url or not self.models:
+        if not self.base_url or not self.models or not transport_ok(self.base_url):
             return False
         return bool(self.api_key) or self.config.get("AI_PROVIDER") == "ollama"
 

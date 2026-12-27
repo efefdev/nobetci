@@ -103,7 +103,9 @@ Rules and their ban durations are in [`nobetci/rules.py`](nobetci/rules.py).
 ## Security model
 
 - The bot answers only `TELEGRAM_CHAT_ID`. Strangers get no reply; you get an hourly summary of who tried.
-  Button presses from any other chat are ignored. In a group chat, every member can press buttons.
+  Button presses from any other chat are ignored. Commands and buttons that change the server (ban, unban,
+  update, approvals) are accepted only from the private chat's owner, or in a group only from the user IDs in
+  `TELEGRAM_ADMIN_IDS`.
 - Telegram can trigger a fixed set of actions only (ban, unban, update, roll back), never a shell command.
 - Logs are attacker-controlled. They are masked before leaving the server, and any `<` `>` in them is replaced so
   they cannot forge prompt sections. In chat, attacker-writable data (log lines, detection samples, the previous AI

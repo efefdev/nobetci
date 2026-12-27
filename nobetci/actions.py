@@ -39,47 +39,114 @@ class Actions:
         why = self.protection.reason(ip)
         if why:
             return Result("protected", ip, why)
-        try:
-            added = firewall.nginx_ban(self.blocklist, ip)
-        except Exception as exc:
-            return Result("error", ip, str(exc))
-        if not added:
-            return Result("already", ip)
-
-        edge_id = None
-        if self.cloudflare.enabled:
-            try:
-                edge_id = self.cloudflare.block(ip, f"{rule_id} {reason}")
-            except Exception as exc:
-                print(f"Cloudflare block failed for {ip}: {exc}")
-
         expiry = (datetime.now() + duration).strftime(db.TIME_FMT) if duration else None
+        with firewall.blocklist_lock(self.blocklist):
+            if ip in firewall.banned_ips(self.blocklist):
+                return self._extend(ip, expiry, reason, rule_id, automatic)
+            try:
+                firewall.nginx_ban(self.blocklist, ip)
+            except Exception as exc:
+                return Result("error", ip, str(exc))
+
+            edge_id = None
+            if self.cloudflare.enabled:
+                try:
+                    edge_id = self.cloudflare.block(ip, f"{rule_id} {reason}")
+                except Exception as exc:
+                    print(f"Cloudflare block failed for {ip}: {exc}")
+            try:
+                self._record(ip, reason, rule_id, automatic, expiry, edge_id)
+            except Exception as exc:
+                # No ban without a record: a ban the database does not know would never expire
+                self._undo_ban(ip, edge_id)
+                return Result("error", ip, f"database: {exc}")
+        return Result("done", ip, edge=bool(edge_id))
+
+    def _record(self, ip, reason, rule_id, automatic, expiry, edge_id):
         with db.connect(self.db_path) as conn:
             conn.execute(
                 "INSERT INTO ban_log (timestamp, ip, reason, rule_id, automatic, expiry, active, edge_rule_id)"
                 " VALUES (?, ?, ?, ?, ?, ?, 1, ?)",
                 (db.now(), ip, reason[:200], rule_id, int(automatic), expiry, edge_id))
-        return Result("done", ip, edge=bool(edge_id))
+
+    def _undo_ban(self, ip, edge_id):
+        try:
+            firewall.nginx_unban(self.blocklist, ip)
+        except Exception as exc:
+            print(f"Rollback of the nginx ban failed for {ip}: {exc}")
+        if edge_id:
+            try:
+                self.cloudflare.unblock(edge_id)
+            except Exception as exc:
+                print(f"Rollback of the Cloudflare ban failed for {ip}: {exc}")
+
+    def _extend(self, ip, expiry, reason, rule_id, automatic):
+        """The IP is already in the file: a longer or permanent ban still has to count."""
+        with db.connect(self.db_path) as conn:
+            active = conn.execute("SELECT expiry, edge_rule_id FROM ban_log WHERE ip=? AND active=1 ORDER BY id DESC",
+                                  (ip,)).fetchall()
+        now = db.now()
+        rows = [r for r in active if r["expiry"] is None or r["expiry"] > now]
+        if rows:
+            # Repeat hits from a banned IP do not stretch its automatic ban run after run
+            if automatic or any(r["expiry"] is None for r in rows):
+                return Result("already", ip)
+            if expiry is not None and expiry <= max(r["expiry"] for r in rows):
+                return Result("already", ip)
+        # The Cloudflare rule of an older row carries over, so the last unban removes it
+        edge_id = next((r["edge_rule_id"] for r in active if r["edge_rule_id"]), None)
+        try:
+            self._record(ip, reason, rule_id, automatic, expiry, edge_id)
+        except Exception as exc:
+            return Result("error", ip, f"database: {exc}")
+        return Result("done", ip, "extended", edge=bool(edge_id))
 
     def unban(self, ip_text):
         ip = parse_ip(ip_text)
         if ip is None:
             return Result("invalid", ip_text)
         ip = str(ip)
+        with firewall.blocklist_lock(self.blocklist):
+            return self._unban_locked(ip)
+
+    def _unban_locked(self, ip):
+        with db.connect(self.db_path) as conn:
+            rows = conn.execute("SELECT id, edge_rule_id FROM ban_log WHERE ip=? AND active=1", (ip,)).fetchall()
         try:
             removed = firewall.nginx_unban(self.blocklist, ip)
         except Exception as exc:
             return Result("error", ip, str(exc))
+        failed = self._edge_unblock({r["edge_rule_id"] for r in rows if r["edge_rule_id"]}, ip)
         with db.connect(self.db_path) as conn:
-            rows = conn.execute("SELECT id, edge_rule_id FROM ban_log WHERE ip=? AND active=1", (ip,)).fetchall()
             for row in rows:
-                if row["edge_rule_id"] and self.cloudflare.enabled:
-                    try:
-                        self.cloudflare.unblock(row["edge_rule_id"])
-                    except Exception as exc:
-                        print(f"Cloudflare unblock failed for {ip}: {exc}")
-            conn.execute("UPDATE ban_log SET active=0, unbanned_at=? WHERE ip=? AND active=1", (db.now(), ip))
-        return Result("done" if removed or rows else "not_banned", ip)
+                conn.execute("UPDATE ban_log SET active=0, unbanned_at=?, edge_pending=? WHERE id=?",
+                             (db.now(), int(row["edge_rule_id"] in failed), row["id"]))
+        detail = "edge_pending" if failed else ""
+        return Result("done" if removed or rows else "not_banned", ip, detail)
+
+    def _edge_unblock(self, rule_ids, ip):
+        """Remove Cloudflare rules; returns the ids that could not be removed (retried by expire)."""
+        failed = set()
+        for rule_id in rule_ids:
+            if not self.cloudflare.enabled:
+                failed.add(rule_id)
+                continue
+            try:
+                if not self.cloudflare.unblock(rule_id):
+                    failed.add(rule_id)
+            except Exception as exc:
+                print(f"Cloudflare unblock failed for {ip}: {exc}")
+                failed.add(rule_id)
+        return failed
+
+    def retry_edge(self):
+        """Cloudflare rules whose removal failed earlier."""
+        with db.connect(self.db_path) as conn:
+            rows = conn.execute("SELECT id, ip, edge_rule_id FROM ban_log WHERE edge_pending=1").fetchall()
+        for row in rows:
+            if not self._edge_unblock({row["edge_rule_id"]}, row["ip"]):
+                with db.connect(self.db_path) as conn:
+                    conn.execute("UPDATE ban_log SET edge_pending=0 WHERE edge_rule_id=?", (row["edge_rule_id"],))
 
     def expire(self):
         """Lift every ban whose expiry has passed; returns the IPs."""
@@ -89,17 +156,19 @@ class Actions:
                 (db.now(),)).fetchall()
         lifted = []
         for row in rows:
-            # A longer, newer ban on the same IP wins
-            with db.connect(self.db_path) as conn:
-                longer = conn.execute(
-                    "SELECT 1 FROM ban_log WHERE ip=? AND active=1 AND (expiry IS NULL OR expiry > ?)",
-                    (row["ip"], db.now())).fetchone()
-                if longer:
-                    conn.execute("UPDATE ban_log SET active=0 WHERE ip=? AND active=1 AND expiry <= ?",
-                                 (row["ip"], db.now()))
-                    continue
-            if self.unban(row["ip"]).status == "done":
-                lifted.append(row["ip"])
+            with firewall.blocklist_lock(self.blocklist):
+                # A longer, newer ban on the same IP wins
+                with db.connect(self.db_path) as conn:
+                    longer = conn.execute(
+                        "SELECT 1 FROM ban_log WHERE ip=? AND active=1 AND (expiry IS NULL OR expiry > ?)",
+                        (row["ip"], db.now())).fetchone()
+                    if longer:
+                        conn.execute("UPDATE ban_log SET active=0 WHERE ip=? AND active=1 AND expiry <= ?",
+                                     (row["ip"], db.now()))
+                        continue
+                if self._unban_locked(row["ip"]).status == "done":
+                    lifted.append(row["ip"])
+        self.retry_edge()
         return lifted
 
     def active_bans(self):

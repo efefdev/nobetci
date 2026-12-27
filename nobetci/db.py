@@ -84,6 +84,7 @@ MIGRATIONS = [
     ("ban_log", "active", "INTEGER DEFAULT 1"),
     ("ban_log", "unbanned_at", "TEXT"),
     ("ban_log", "edge_rule_id", "TEXT"),
+    ("ban_log", "edge_pending", "INTEGER DEFAULT 0"),  # Cloudflare rule still to be removed
     ("pending_commands", "action", "TEXT"),
     ("pending_commands", "target", "TEXT"),
     ("pending_commands", "duration", "TEXT"),

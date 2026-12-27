@@ -1,5 +1,32 @@
 """Minimal Telegram Bot API client."""
+import re
+
 from nobetci import net
+
+LIMIT = 4000
+_TAG = re.compile(r"<(/?)([a-z]+)[^>]*>")
+
+
+def fit(text, limit=LIMIT):
+    """
+    Cut HTML to the limit without splitting an entity or a tag, and close the
+    tags left open, so Telegram does not reject the whole message.
+    """
+    if len(text) <= limit:
+        return text
+    cut = text[:limit - 40]
+    amp, semi = cut.rfind("&"), cut.rfind(";")
+    if amp > semi:
+        cut = cut[:amp]
+    if cut.rfind("<") > cut.rfind(">"):
+        cut = cut[:cut.rfind("<")]
+    open_tags = []
+    for closing, name in _TAG.findall(cut):
+        if not closing:
+            open_tags.append(name)
+        elif name in open_tags:
+            del open_tags[len(open_tags) - 1 - open_tags[::-1].index(name)]
+    return cut + "…" + "".join(f"</{name}>" for name in reversed(open_tags))
 
 
 class Telegram:
@@ -19,7 +46,7 @@ class Telegram:
     def send(self, text, buttons=None, chat_id=None):
         payload = {
             "chat_id": chat_id or self.chat_id,
-            "text": text[:4000],
+            "text": fit(text),
             "parse_mode": "HTML",
             "disable_web_page_preview": True,
         }
@@ -34,7 +61,7 @@ class Telegram:
         payload = {
             "chat_id": chat_id or self.chat_id,
             "message_id": message_id,
-            "text": text[:4000],
+            "text": fit(text),
             "parse_mode": "HTML",
             "disable_web_page_preview": True,
             "reply_markup": {"inline_keyboard": buttons or []},

@@ -18,6 +18,8 @@ from nobetci.telegram import Telegram, button
 
 COOLDOWN = 2
 STRANGER_SUMMARY_EVERY = 3600
+# Commands that change the server; in a group only TELEGRAM_ADMIN_IDS may use them
+MUTATING = {"ban", "unban", "update"}
 COMMANDS = [
     ("status", {"tr": "Sunucu durumu", "en": "Server status"}),
     ("log", {"tr": "Son X saatin özeti", "en": "Last X hours summary"}),
@@ -60,6 +62,7 @@ class Bot:
         self.lang = config.get("LANG", "tr")
         self.t = translator(self.lang)
         self.chat_id = str(config["TELEGRAM_CHAT_ID"])
+        self.admin_ids = {i for i in config.list("TELEGRAM_ADMIN_IDS") if i.lstrip("-").isdigit()}
         self.tg = Telegram(config["TELEGRAM_BOT_TOKEN"], self.chat_id)
         self.actions = Actions(config)
         self.ai = ai_mod.AI(config)
@@ -100,6 +103,16 @@ class Bot:
             who = ", ".join(list(self.strangers.values())[:10])
             self.send(self.t("stranger_summary", n=len(self.strangers), who=who))
             self.strangers.clear()
+
+    def is_admin(self, chat, user):
+        """
+        Who may change the server. With TELEGRAM_ADMIN_IDS only those users; without
+        it only the owner of a private chat, never every member of a group.
+        """
+        uid = str(user.get("id", ""))
+        if self.admin_ids:
+            return uid in self.admin_ids
+        return chat.get("type", "private") == "private" and uid == str(chat.get("id"))
 
     # COMMANDS
 
@@ -249,7 +262,7 @@ class Bot:
         if ai_text is None and self.ai.enabled and not detections:
             text = self.t("analyze_failed", why=pipeline.last_ai_error or "-")
         elif ai_text and threats:
-            text = self.t("analyze_ai_note") + "\n\n" + esc(ai_text)
+            text = self.t("analyze_ai_note") + "\n\n" + esc(pipeline.safe_ai_text(ai_text, self.t("ai_text_hidden")))
         else:
             text = self.t("analyze_clean") if not detections else esc(
                 "\n".join(f"{d.name}: {d.ip} ({d.count})" for d in detections))
@@ -269,11 +282,12 @@ class Bot:
             prev = updater.previous(self.config["STATE_DIR"])
             if prev:
                 pid = self.actions.propose("rollback", prev, "telegram")
-                buttons.append([button(f"{self.t('btn_rollback')} ({prev})", f"ok:{pid}")])
+                buttons.append([button(f"{self.t('btn_rollback')} ({prev.partition('@')[0]})", f"ok:{pid}")])
             if not tag:
                 self.send(self.t("update_none", v=updater.current()), buttons or None)
                 return
-            pid = self.actions.propose("update", tag, "telegram")
+            # The approval is for this commit: a tag moved afterwards is refused by apply()
+            pid = self.actions.propose("update", updater.pin(tag), "telegram")
             buttons.insert(0, [button(self.t("btn_update"), f"ok:{pid}"), button(self.t("btn_reject"), f"no:{pid}")])
             self.send(self.t("update_available", new=tag, cur=updater.current(), notes=notes or "-"), buttons)
         self.background(job)
@@ -342,7 +356,11 @@ class Bot:
             self.tg.typing()
             facts, untrusted = self.snapshot(text)
             answer = self.ai.chat(text, facts, untrusted)
-            self.send(esc(answer) if answer else self.t("chat_failed", why=self.ai.error_summary()))
+            if answer:
+                answer = pipeline.safe_ai_text(answer, self.t("ai_text_hidden"))
+                self.send(self.t("analyze_ai_note") + "\n" + esc(answer))
+            else:
+                self.send(self.t("chat_failed", why=self.ai.error_summary()))
         self.background(job)
 
     # DISPATCH
@@ -369,6 +387,9 @@ class Bot:
         if handler is None:
             self.send(self.t("unknown", cmd=cmd))
             return
+        if cmd in MUTATING and not self.is_admin(chat, message.get("from", {})):
+            self.send(self.t("not_admin"))
+            return
         try:
             handler(args.strip())
         except Exception as exc:
@@ -383,6 +404,9 @@ class Bot:
         data = query.get("data", "")
         kind, _, value = data.partition(":")
         message_id = message.get("message_id")
+        if not self.is_admin(chat, query.get("from", {})):
+            self.tg.answer(query["id"], self.t("not_admin"))
+            return
         self.tg.answer(query["id"])
         if kind == "u":
             self.cmd_unban(value, edit=message_id)
@@ -405,8 +429,13 @@ class Bot:
                             duration, pending["reason"] or "approved", edit=message_id)
         elif action in ("update", "rollback"):
             self.tg.edit(message_id, original + "\n\n" + self.t("update_running"))
+            try:
+                updater.spawn(target)
+            except ValueError:
+                # Approved before 2.0.4, when approvals named only the tag
+                self.tg.edit(message_id, original + "\n\n" + self.t("pending_gone"))
+                return
             self.actions.log_command(f"{action} {target}", "telegram", "started")
-            updater.spawn(target)
 
     # LOOP
 

@@ -142,10 +142,11 @@ def migrate_legacy():
 def install_units():
     for unit in UNITS:
         shutil.copy(os.path.join(SRC, "systemd", unit), f"/etc/systemd/system/{unit}")
-    run(["systemctl", "daemon-reload"])
+    # Any failure here must fail the install, so an update can be rolled back
+    run(["systemctl", "daemon-reload"], check=True)
     for unit in ENABLE:
-        run(["systemctl", "enable", "--now", unit])
-    run(["systemctl", "restart", "nobetci-bot.service"])
+        run(["systemctl", "enable", "--now", unit], check=True)
+    run(["systemctl", "restart", "nobetci-bot.service"], check=True)
 
 
 def main():

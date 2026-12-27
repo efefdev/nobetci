@@ -4,6 +4,7 @@ AI, notify Telegram, store the results. Started by the nobetci-analyze timer
 or by /analyze; everything is passed in memory, nothing goes through /tmp.
 """
 import fcntl
+import json
 import os
 import re
 from contextlib import contextmanager
@@ -17,14 +18,29 @@ from nobetci.i18n import SEVERITY_EMOJI, esc, translator
 from nobetci.telegram import Telegram, button
 
 AI_WARN_EVERY = 1800
+RULE_ALERTS_PER_RUN = 10
+OUTBOX_MAX = 50
+PROXY_WARN_EVERY = 6 * 3600
 AI_ALERTS_PER_RUN = 3
-# Shell commands, URLs and code in an AI-written "Action" are not shown:
-# the model reads attacker text and could be steered into suggesting them
+# Shell commands, URLs and code in anything the AI writes are not shown: the
+# model reads attacker text and could be steered into suggesting them
 _COMMAND_LIKE = re.compile(
-    r"`|https?://|www\.|\$\(|&&|\|\||\|\s*\w|/(bin|tmp|dev)/|"
-    r"\b(sudo|curl|wget|bash|zsh|chmod|chown|apt-get|crontab|base64|eval|exec|ncat)\s|"
-    r"\b(rm|nc|sh|perl|python3?)\s+-|\b(apt|pip3?)\s+install\b|\biptables\s+-")
+    r"`|https?://|www\.|\$\(|\$\{|&&|\|\||\|\s*\w|/(bin|tmp|dev)/|>>?\s*[/~$]|"
+    r"\b(sudo|curl|wget|bash|zsh|chmod|chown|apt-get|crontab|base64|eval|exec|ncat|netcat|socat|nohup)\s|"
+    r"\b(rm|nc|sh|perl|python3?)\s+-|\b(apt|pip3?|npm)\s+install\b|\biptables\s+-|"
+    r"\b(systemctl|service|kill|pkill|killall|reboot|shutdown|poweroff|halt|useradd|usermod|userdel|passwd|scp|sftp|rsync|telnet)\s+\w|"
+    r"\b(cat|rm|nc|ssh|ftp|mv|cp|dd|tee|ln|touch|echo|printf|php|node|ruby|perl|python3?|sh)"
+    r"\s+([-/~.$]|[\w.-]+@|[\w-]+(\.[\w-]+)+)", re.IGNORECASE)
 last_ai_error = ""  # why the AI failed in the last run(), for /analyze
+
+
+def command_like(text):
+    return bool(_COMMAND_LIKE.search(text or ""))
+
+
+def safe_ai_text(text, hidden):
+    """Each line that looks like a command or link is replaced by `hidden`."""
+    return "\n".join(hidden if command_like(line) else line for line in (text or "").splitlines())
 
 
 def save_detections(conn, detections):
@@ -52,12 +68,12 @@ def save_analysis(conn, text, threats, log_size, highest):
         conn.execute(f"INSERT INTO statistics (timestamp, total_analyses, {column}) VALUES (?, 1, 1)", (today,))
 
 
-def _ai_warning_due(state_dir):
-    path = os.path.join(state_dir, "last_ai_warning")
+def _ai_warning_due(state_dir, name="last_ai_warning", every=AI_WARN_EVERY):
+    path = os.path.join(state_dir, name)
     now = datetime.now().timestamp()
     try:
         with open(path) as f:
-            if now - float(f.read().strip()) < AI_WARN_EVERY:
+            if now - float(f.read().strip()) < every:
                 return False
     except (OSError, ValueError):
         pass
@@ -95,7 +111,10 @@ def _run(config, quiet):
 
     detections = rules.apply(batch, config)
     alerts = []
+    if batch.proxied and _ai_warning_due(config["STATE_DIR"], "last_proxy_warning", PROXY_WARN_EVERY):
+        alerts.append((t("warn_proxied", n=len(batch.proxied)), None))
     banned = set()
+    rule_alerts = []
     for d in detections:
         emoji = SEVERITY_EMOJI.get(d.severity, "ℹ️")
         head = t("alert_rule", emoji=emoji, name=d.name, description=f"{d.ip} · {t('times', n=d.count)}\n{d.sample}")
@@ -105,18 +124,23 @@ def _run(config, quiet):
                 banned.add(d.ip)
             if result.status == "done":
                 text = head + "\n\n" + t("alert_auto", ip=d.ip, d=humanize(d.ban, t))
-                alerts.append((text, [[button(t("btn_undo"), f"u:{d.ip}")]]))
+                rule_alerts.append((text, [[button(t("btn_undo"), f"u:{d.ip}")]]))
         elif d.action == "ASK" and d.ip not in banned and actions.protection.bannable(d.ip):
             banned.add(d.ip)  # one proposal per IP per run
             pending = actions.propose("ban", d.ip, d.name, duration=str(int(d.ban.total_seconds())))
             text = head + "\n\n" + t("alert_proposal", ip=d.ip, d=humanize(d.ban, t))
-            alerts.append((text, [[button(t("btn_approve"), f"ok:{pending}"), button(t("btn_reject"), f"no:{pending}")]]))
+            rule_alerts.append((text, [[button(t("btn_approve"), f"ok:{pending}"),
+                                        button(t("btn_reject"), f"no:{pending}")]]))
+    # Bans and proposals all happen; only the messages are capped, so a flood cannot bury the chat
+    alerts += rule_alerts[:RULE_ALERTS_PER_RUN]
+    if len(rule_alerts) > RULE_ALERTS_PER_RUN:
+        alerts.append((t("rules_more", n=len(rule_alerts) - RULE_ALERTS_PER_RUN), None))
 
     global last_ai_error
     ai = ai_mod.AI(config)
     ai_text, threats = None, []
     last_ai_error = ""
-    if ai.enabled and (batch.access or batch.auth or batch.error or batch.warnings):
+    if ai.enabled and (batch.access or batch.proxied or batch.auth or batch.error or batch.warnings):
         ai_text = ai.analyze(logs.ai_view(batch, ai_mod.mask))
         if ai_text is None:
             last_ai_error = ai.error_summary()
@@ -129,10 +153,12 @@ def _run(config, quiet):
             notable.sort(key=lambda th: -rules.SEVERITY_ORDER.index(th["severity"]))
             for th in notable[:AI_ALERTS_PER_RUN]:
                 emoji = SEVERITY_EMOJI.get(th["severity"], "🔶")
+                hidden = t("ai_text_hidden")
                 text = t("ai_alert_title", emoji=emoji, sev=t(f"sev_{th['severity']}")) + "\n" + \
-                    t("alert_body", category=th["category"], description=th["description"])
+                    t("alert_body", category=safe_ai_text(th["category"], hidden),
+                      description=safe_ai_text(th["description"], hidden))
                 if th["action"]:
-                    action = t("ai_action_hidden") if _COMMAND_LIKE.search(th["action"]) else esc(th["action"])
+                    action = t("ai_action_hidden") if command_like(th["action"]) else esc(th["action"])
                     text += "\n\n🎯 " + action
                 # The AI never proposes bans: an IP it names could be planted in the logs
                 alerts.append((text, None))
@@ -147,10 +173,36 @@ def _run(config, quiet):
             save_analysis(conn, ai_text or "", threats, batch.size(), highest)
 
     if not quiet:
-        for text, buttons in alerts:
-            tg.send(text, buttons)
+        deliver(tg, alerts, config["STATE_DIR"])
     logs.mark_run(config["STATE_DIR"], started)
     return detections, ai_text, threats, alerts
+
+
+def _outbox_path(state_dir):
+    return os.path.join(state_dir, "outbox.json")
+
+
+def deliver(tg, alerts, state_dir):
+    """Send alerts; any that Telegram did not take are kept and retried next run."""
+    path = _outbox_path(state_dir)
+    try:
+        with open(path) as f:
+            queued = [tuple(item) for item in json.load(f)]
+    except (OSError, ValueError, TypeError):
+        queued = []
+    failed = []
+    for text, buttons in queued + list(alerts):
+        if failed or tg.send(text, buttons) is None:
+            failed.append((text, buttons))  # keep order: once one fails, queue the rest
+    failed = failed[-OUTBOX_MAX:]
+    if failed:
+        fd = os.open(path + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as f:
+            json.dump(failed, f)
+        os.replace(path + ".tmp", path)
+    elif queued:
+        os.remove(path)
+    return failed
 
 
 def expire(config):

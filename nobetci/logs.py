@@ -115,21 +115,33 @@ class Logs:
     auth: list = field(default_factory=list)
     firewall: list = field(default_factory=list)
     warnings: list = field(default_factory=list)
+    # Access lines whose client address is Cloudflare's: nginx is not restoring
+    # the real visitor IP, so the rules cannot act on them
+    proxied: list = field(default_factory=list)
 
     def rule_text(self):
         """Everything the rule engine looks at."""
         return "\n".join(self.access + self.auth + self.firewall)
 
     def size(self):
-        return sum(len(l) + 1 for l in self.access + self.error + self.auth + self.firewall + self.warnings)
+        return sum(len(l) + 1 for l in self.access + self.proxied + self.error + self.auth + self.firewall + self.warnings)
 
 
 def collect(config, since, protection=None):
     logs = Logs(since=since)
     access = read_since(config["NGINX_ACCESS_LOG"], since, access_time)
     if protection is not None:
-        # Our own and Cloudflare health traffic is noise for both rules and AI
-        access = [l for l in access if (ip := leading_ip(l)) is None or protection.bannable(ip)]
+        # Our own traffic is noise for both rules and AI. Cloudflare addresses are
+        # kept aside instead: they mean real-IP is missing, not that all is quiet
+        kept = []
+        for line in access:
+            ip = leading_ip(line)
+            why = protection.reason(ip) if ip is not None else None
+            if why == "cloudflare":
+                logs.proxied.append(line)
+            elif why is None:
+                kept.append(line)
+        access = kept
     logs.access = access
     logs.error = [l for l in read_since(config["NGINX_ERROR_LOG"], since, error_time)
                   if not re.search(r"signal process|graceful|reopening", l)]
@@ -153,6 +165,9 @@ def ai_view(logs, mask, limit=15000):
         ("SYSLOG", logs.warnings),
         ("NGINX ACCESS", access[-200:]),
     ]
+    if logs.proxied:
+        parts.append(("NGINX ACCESS VIA CLOUDFLARE (real client IP unknown)",
+                      [l for l in logs.proxied if not _QUIET_STATUS.search(l)][-100:]))
     text = "\n".join(f"=== {name} ===\n" + "\n".join(lines) for name, lines in parts)
     return mask(text)[:limit]
 
