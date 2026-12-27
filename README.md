@@ -110,10 +110,15 @@ Rules and their ban durations are in [`nobetci/rules.py`](nobetci/rules.py).
 - Logs are attacker-controlled. They are masked before leaving the server, and any `<` `>` in them is replaced so
   they cannot forge prompt sections. In chat, attacker-writable data (log lines, detection samples, the previous AI
   analysis) sits in a separate *untrusted* section from server facts.
-- The AI cannot cause a ban. Its alerts are labelled as unverified AI opinions, at most three per run, and a
-  suggested action that contains a shell command or link is not shown.
-- The config file and database are root-only. Everything runs as root because it edits nginx config.
-- Updates follow release tags, never `main`, and need your approval.
+- The AI cannot cause a ban. Its alerts are labelled as unverified AI opinions, at most three per run, and any
+  line it writes that contains a shell command or link is not shown. Logs go to a remote model only over HTTPS.
+- Behind Cloudflare, nginx must restore the visitor IP (`nobetci-cloudflare-ips.timer`); without it the web rules
+  cannot act and Nöbetçi warns you.
+- The config file and database are root-only. Everything runs as root because it edits nginx config, inside a
+  systemd sandbox (no new privileges, private /tmp, read-only /home, kernel settings protected).
+- Updates follow release tags, never `main`, and need your approval. The approval is bound to the commit the tag
+  pointed to when you saw the changes; if the tag moves, nothing is installed. A failed install is rolled back.
+  Protecting `v*` tags on GitHub against updates and deletion keeps them from moving in the first place.
 
 Report vulnerabilities privately; see [SECURITY.md](SECURITY.md).
 
