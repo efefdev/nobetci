@@ -232,7 +232,7 @@ class PromptInjectionTest(TempDirMixin, unittest.TestCase):
         sent = []
         with mock.patch("nobetci.pipeline.Telegram") as tg, mock.patch("nobetci.logs.journal", return_value=[]), \
                 mock.patch("nobetci.ai.AI.analyze", return_value=analysis):
-            tg.return_value.send.side_effect = lambda text, buttons=None: sent.append(text)
+            tg.return_value.send.side_effect = lambda text, buttons=None: sent.append(text) or 1
             pipeline.run(self.config)
         self.assertEqual(len(sent), 4)  # 3 alerts + one "more" line
         self.assertTrue(all("yapay zeka yorumu" in m for m in sent[:3]))
