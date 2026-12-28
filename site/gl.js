@@ -1,4 +1,4 @@
-// Nöbetçi site background: liquid glass drops that drift, merge and split around the logo.
+// nobetci site background: liquid glass drops that drift, merge and split around the logo.
 // One raymarching fragment shader, no libraries.
 (() => {
   const canvas = document.getElementById("scene");

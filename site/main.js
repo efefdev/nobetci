@@ -1,4 +1,4 @@
-// Nöbetçi site: reveal on scroll, glass highlights and tilt, the Telegram demo, small animations.
+// nobetci site: reveal on scroll, glass highlights and tilt, the Telegram demo, small animations.
 (() => {
   const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const finePointer = window.matchMedia("(hover: hover) and (pointer: fine)").matches;
@@ -46,7 +46,7 @@
     }, { passive: true });
   }
 
-  // Telegram demo: messages arrive one by one and "Onayla" gets pressed.
+  // Telegram demo: messages arrive one by one and "Approve" gets pressed.
   const tg = $("#tg");
   if (tg && !reduce) {
     tg.classList.add("play");
@@ -88,13 +88,13 @@
   // Log line typed out, then the rule engine's verdict.
   const llReq = $("#llReq"), llOut = $("#llOut");
   const lines = [
-    ["203.0.113.9 GET /wp-admin/ · sqlmap/1.8", "saldırı aracı · 1 gün ban"],
-    ["198.51.100.40 GET /urun?id=1+UNION+SELECT+1", "SQL enjeksiyonu · 7 gün ban"],
-    ["203.0.113.61 GET /../../etc/passwd", "dizin aşma · 7 gün ban"],
-    ["198.51.100.73 sshd Failed password ×5", "SSH kaba kuvvet · 7 gün ban"],
-    ["203.0.113.18 POST /uploads/shell.php", "webshell · 90 gün ban"],
-    ["198.51.100.12 GET //.env", "tuzak adres · 30 gün ban"],
-    ["203.0.113.77 GET /?q=<script>", "XSS · sana soruldu"],
+    ["203.0.113.9 GET /wp-admin/ · sqlmap/1.8", "attack tool · banned 1 day"],
+    ["198.51.100.40 GET /product?id=1+UNION+SELECT+1", "SQL injection · banned 7 days"],
+    ["203.0.113.61 GET /../../etc/passwd", "path traversal · banned 7 days"],
+    ["198.51.100.73 sshd Failed password ×5", "SSH brute force · banned 7 days"],
+    ["203.0.113.18 POST /uploads/shell.php", "webshell · banned 90 days"],
+    ["198.51.100.12 GET //.env", "trap URL · banned 30 days"],
+    ["203.0.113.77 GET /?q=<script>", "XSS · asked you first"],
   ];
   if (llReq && !reduce) {
     let running = false;
@@ -120,8 +120,8 @@
   $$(".copy").forEach((b) => b.addEventListener("click", async () => {
     try {
       await navigator.clipboard.writeText(b.dataset.copy);
-      b.textContent = "Kopyalandı"; b.classList.add("ok");
-      setTimeout(() => { b.textContent = "Kopyala"; b.classList.remove("ok"); }, 1600);
+      b.textContent = "Copied"; b.classList.add("ok");
+      setTimeout(() => { b.textContent = "Copy"; b.classList.remove("ok"); }, 1600);
     } catch { /* no clipboard permission: stay quiet */ }
   }));
 })();
