@@ -2,61 +2,191 @@
 <html lang="tr">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Nöbetçi — Sunucun uyurken, biri nöbette.</title>
   <meta name="description" content="Nöbetçi; nginx çalışan Linux sunucun için kendi barındırdığın bir bekçi. Logları okur, saldırıları yakalar, IP'leri banlar ve Telegram'dan sana sorar. Açık kaynak, MIT.">
-  <meta name="theme-color" content="#000000">
+  <meta name="theme-color" content="#030605">
+  <meta name="color-scheme" content="dark">
   <link rel="canonical" href="https://nobetci.efef.dev/">
-  <link rel="icon" href="img/nobetci-logo.svg" type="image/svg+xml">
+  <link rel="icon" href="img/favicon-64.png" type="image/png" sizes="64x64">
+  <link rel="icon" href="img/favicon-32.png" type="image/png" sizes="32x32">
+  <link rel="apple-touch-icon" href="img/nobetci-icon-180.png">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://nobetci.efef.dev/">
   <meta property="og:title" content="Nöbetçi — Sunucun uyurken, biri nöbette.">
   <meta property="og:description" content="nginx sunucun için kendi barındırdığın bekçi: kural motoru, yapay zekâ özeti ve Telegram'dan onay. Açık kaynak, MIT.">
+  <meta property="og:image" content="https://nobetci.efef.dev/img/og.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
   <link rel="preload" href="fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="fonts.css">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header class="nav" id="nav">
-    <div class="nav-in">
-      <a class="brand" href="#ust" aria-label="Nöbetçi, başa dön"><img src="img/nobetci-logo.svg" alt="" width="22" height="22">Nöbetçi</a>
+  <!-- 3D scene (gl.js); without WebGL only the gradient stays -->
+  <canvas class="scene" id="scene" aria-hidden="true"></canvas>
+  <div class="scene-fallback" aria-hidden="true"></div>
+
+  <header class="nav">
+    <div class="nav-in glass" id="nav">
+      <a class="brand" href="#ust" aria-label="Nöbetçi, başa dön"><img src="img/nobetci-icon-96.webp" alt="" width="28" height="28">Nöbetçi</a>
       <nav aria-label="Bölümler">
         <a href="#nasil">Nasıl çalışır</a>
+        <a href="#kurallar">Kurallar</a>
         <a href="#yapay-zeka">Yapay zekâ</a>
         <a href="#telegram"><span lang="en">Telegram</span></a>
         <a href="#guvenlik">Güvenlik</a>
       </nav>
-      <a class="nav-btn" href="#kurulum">Kur</a>
+      <a class="btn btn-sm" href="#kurulum">Kur</a>
     </div>
   </header>
 
   <main id="ust">
-    <!-- 1. GİRİŞ -->
+    <!-- GİRİŞ -->
     <section class="hero">
       <div class="hero-copy">
-        <img class="hero-icon" src="img/nobetci-logo.svg" alt="Nöbetçi logosu" width="112" height="112">
-        <h1>Sunucun uyurken, <br class="br-m"><span class="glow-text nowrap">biri nöbette.</span></h1>
+        <p class="pill glass"><span class="pulse"></span>v2.0.4 · güvenlik incelemesinden geçti</p>
+        <h1>Sunucun uyurken, <span class="glow-text">biri nöbette.</span></h1>
         <p class="hero-sub">nginx çalışan Linux sunucun için kendi barındırdığın bir bekçi.
           Logları okur, saldırıyı yakalar, <span class="nowrap">sana <span lang="en">Telegram</span>'dan sorar.</span></p>
-        <p class="links">
-          <a class="link-fire" href="#kurulum">Kur ve başla <span aria-hidden="true">›</span></a>
-          <a class="link" href="https://github.com/efefdev/nobetci" rel="noopener">GitHub'da incele <span aria-hidden="true">›</span></a>
+        <p class="actions">
+          <a class="btn" href="#kurulum">Kur ve başla</a>
+          <a class="btn btn-glass glass" href="https://github.com/efefdev/nobetci" rel="noopener">GitHub'da incele</a>
         </p>
+        <dl class="hero-stats">
+          <div><dt>11</dt><dd>kural</dd></div>
+          <div><dt>1</dt><dd>bağımlılık</dd></div>
+          <div><dt>0</dt><dd>panel</dd></div>
+        </dl>
+      </div>
+      <div class="hero-art" id="heroArt">
+        <div class="mark-halo" aria-hidden="true"></div>
+        <img class="mark" src="img/nobetci-mark.webp" alt="Nöbetçi logosu: içinde açık bir göz olan yeşil cam kalkan" width="960" height="960" fetchpriority="high">
+        <div class="mark-shadow" aria-hidden="true"></div>
+      </div>
+      <a class="scroll-cue" href="#nasil" aria-label="Aşağı kaydır"><span></span></a>
+    </section>
+
+    <!-- NASIL ÇALIŞIR -->
+    <section class="section" id="nasil">
+      <div class="head">
+        <p class="eyebrow">Nasıl çalışır</p>
+        <h2>Önce kurallar. <span class="dim">Sonra yapay zekâ.</span></h2>
+        <p class="lead">Nöbetçi birkaç dakikada bir nginx, SSH ve UFW loglarını okur. Bilinen saldırı kalıplarını kural
+          motoru yakalar; IP'yi nginx'te, istersen Cloudflare'in kenarında da banlar.</p>
       </div>
 
-      <div class="stage">
-        <div class="stage-light" aria-hidden="true"></div>
-        <div class="tg" id="tg" role="img" aria-label="Örnek Telegram konuşması: Nöbetçi bir hassas dosya taramasını bildirir, onay ister; ardından son bir saatin özetini verir.">
+      <div class="steps">
+        <article class="card glass tilt">
+          <span class="num">01</span>
+          <h3>Okur</h3>
+          <p>nginx erişim ve hata logları, SSH girişleri, UFW kayıtları; son çalıştığı andan bu yana yazılanlar.</p>
+        </article>
+        <article class="card glass tilt">
+          <span class="num">02</span>
+          <h3>Yakalar</h3>
+          <p>SSH kaba kuvvet, SQL enjeksiyonu, webshell ve dizin aşma denemeleri, saldırı araçları, tuzak adresler.</p>
+        </article>
+        <article class="card glass tilt">
+          <span class="num">03</span>
+          <h3>Banlar</h3>
+          <p>nginx'te; istersen Cloudflare'de de. Ne zaman ve neden olduğunu yazar, tek dokunuşla geri alırsın.</p>
+        </article>
+      </div>
+
+      <div class="terminal glass" aria-hidden="true">
+        <div class="term-bar"><i></i><i></i><i></i><span>nobetci analyze</span></div>
+        <div class="term-line">
+          <span class="ll-req" id="llReq">203.0.113.9 GET /wp-admin/ · sqlmap/1.8</span>
+          <span class="ll-arrow">→</span>
+          <span class="ll-out" id="llOut">saldırı aracı · banlandı</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- KURALLAR -->
+    <section class="section" id="kurallar">
+      <div class="head">
+        <p class="eyebrow">Kurallar</p>
+        <h2>Ne yakalar, <span class="dim">ne yapar.</span></h2>
+        <p class="lead">Ban kararını yalnızca kural motoru verir. Kesin saldırılar anında banlanır; yanlış alarm
+          olabilecekler önce sana sorulur. Süreler ve eşikler açık, kodda tek bir yerde.</p>
+      </div>
+      <div class="rules glass" role="region" aria-label="Kural listesi" tabindex="0">
+        <table>
+          <thead><tr><th scope="col">Kural</th><th scope="col">Eşik</th><th scope="col">Ne olur</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">SSH kaba kuvvet</th><td>5 başarısız parola</td><td><span class="tag ban">Ban</span>7 gün</td></tr>
+            <tr><th scope="row">SSH geçersiz kullanıcı</th><td>3 deneme</td><td><span class="tag ban">Ban</span>1 gün</td></tr>
+            <tr><th scope="row">SQL enjeksiyonu</th><td>1 istek</td><td><span class="tag ban">Ban</span>7 gün</td></tr>
+            <tr><th scope="row">Webshell denemesi</th><td>1 istek</td><td><span class="tag ban">Ban</span>90 gün</td></tr>
+            <tr><th scope="row">Dizin aşma</th><td>1 istek</td><td><span class="tag ban">Ban</span>7 gün</td></tr>
+            <tr><th scope="row">Tuzak adres <small>/.env, /.git/config …</small></th><td>1 istek</td><td><span class="tag ban">Ban</span>30 gün</td></tr>
+            <tr><th scope="row">Saldırı aracı <small>sqlmap, nikto …</small></th><td>1 istek</td><td><span class="tag ban">Ban</span>1 gün</td></tr>
+            <tr><th scope="row">XSS denemesi</th><td>1 istek</td><td><span class="tag ask">Sorar</span>1 gün</td></tr>
+            <tr><th scope="row">Hassas dosya taraması</th><td>3 istek</td><td><span class="tag ask">Sorar</span>7 gün</td></tr>
+            <tr><th scope="row">İstek seli</th><td>300 istek</td><td><span class="tag ask">Sorar</span>1 gün</td></tr>
+            <tr><th scope="row">Port taraması</th><td>50 paket</td><td><span class="tag log">Kayıt</span>ban yok</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="note">Tuzak adresler nginx'in gördüğü biçime çevrilerek karşılaştırılır: <code>//.env</code> ya da
+        <code>/a/../.env</code> da yakalanır. Saldırı aracı kuralı yalnızca tarayıcı adına baktığı için ban kısa tutulur.</p>
+    </section>
+
+    <!-- YAPAY ZEKÂ -->
+    <section class="section split" id="yapay-zeka">
+      <div class="head">
+        <p class="eyebrow">Yapay zekâ</p>
+        <h2>Logları okur. <span class="dim">Sırlarını değil.</span></h2>
+        <p class="lead">Kuralların kaçırabileceği şeyler için bir yapay zekâ katmanı logları özetler ve olağandışı
+          olanı işaretler. Loglar sunucudan çıkmadan önce IP'ler, e-postalar, parolalar, oturum çerezleri ve anahtarlar
+          maskelenir. Uzak modele yalnızca HTTPS ile gider.</p>
+        <ul class="chips">
+          <li class="glass"><b lang="en">Groq</b> bulutta hızlı</li>
+          <li class="glass"><b lang="en">Ollama</b> yerel, veri dışarı çıkmaz</li>
+          <li class="glass"><b>OpenAI uyumlu</b> herhangi bir uç nokta</li>
+        </ul>
+      </div>
+      <div class="mask glass tilt" aria-label="Maskeleme örneği">
+        <p class="mask-label">sunucudan çıkmadan önce</p>
+        <p><span class="m-k">from</span> <s>198.51.100.24</s> <b>198.51.100.x</b></p>
+        <p><span class="m-k">user</span> <s>deniz@ornek.com</s> <b>[email]</b></p>
+        <p><span class="m-k">password=</span><s>hunter2</s> <b>[masked]</b></p>
+        <p><span class="m-k">Cookie:</span> <s>sid=8f3a…</s> <b>[masked]</b></p>
+        <p><span class="m-k">Bearer</span> <s>eyJhbGciOi…</s> <b>[masked]</b></p>
+        <p class="mask-foot">Yapay zekâ hiçbir zaman ban veremez. Yazdığı satırda komut ya da bağlantı varsa gösterilmez.</p>
+      </div>
+    </section>
+
+    <!-- TELEGRAM -->
+    <section class="section split reverse" id="telegram">
+      <div class="head">
+        <p class="eyebrow"><span lang="en">Telegram</span></p>
+        <h2>Panel yok. <span class="dim">Sohbet var.</span></h2>
+        <p class="lead">Uyarılar cebine gelir, kararı sen verirsin. Bot yalnızca ban ve ban kaldırma gibi sabit bir
+          eylem kümesini çalıştırır; asla rastgele bir kabuk komutu değil.</p>
+        <ul class="list">
+          <li><b>Onayla ya da reddet</b> uyarılar karar düğmeleriyle gelir</li>
+          <li><b>Tek dokunuşla geri al</b> her banın yanında “Ban kaldır”</li>
+          <li><b>Düz Türkçe sor</b> “son bir saatte ne oldu?” salt okunur verilerle yanıtlanır</li>
+          <li><b>Günlük rapor</b> her gün tek mesajda özet; Türkçe ve İngilizce</li>
+        </ul>
+      </div>
+
+      <div class="phone-wrap">
+        <div class="tg glass tilt" id="tg" role="img" aria-label="Örnek Telegram konuşması: Nöbetçi bir hassas dosya taramasını bildirir, onay ister; ardından son bir saatin özetini verir.">
           <div class="tg-head" aria-hidden="true">
-            <img src="img/nobetci-logo.svg" alt="" width="36" height="36">
+            <img src="img/nobetci-icon-96.webp" alt="" width="36" height="36">
             <div><b>Nöbetçi</b><small>bot</small></div>
           </div>
           <div class="tg-body" aria-hidden="true">
             <div class="msg bot">
               <p class="msg-title"><span class="dot warn"></span>Hassas dosya taraması</p>
               <p class="kv"><span>IP</span><code>203.0.113.47</code></p>
-              <p class="kv"><span>İstek</span><code>6 istek · 3 dk</code></p>
+              <p class="kv"><span>İstek</span><code>3 istek · 2 dk</code></p>
               <p class="kv"><span>Örnek</span><code>/.git/HEAD</code></p>
               <p class="kv"><span>Öneri</span><code>7 gün ban</code></p>
               <time>03:12</time>
@@ -66,17 +196,16 @@
               <span class="key">Reddet</span>
             </div>
             <p class="sys">Onaylandı · 203.0.113.47 nginx'te 7 gün banlandı</p>
-
             <div class="msg me">
               <p>son bir saatte ne oldu?</p>
               <time>08:40</time>
             </div>
-
             <div class="msg bot">
+              <p class="ai-note">yapay zekâ yorumu, doğrulanmadı</p>
               <p>Son bir saatte 2.184 istek geldi. Kural motoru 2 IP'yi banladı:</p>
               <p class="li"><code>198.51.100.12</code> tuzak adres <code>/.env</code></p>
               <p class="li"><code>198.51.100.73</code> 41 başarısız SSH girişi</p>
-              <p>Bunun dışında olağandışı bir şey görmedim; hata oranı her zamanki gibi.</p>
+              <p>Bunun dışında olağandışı bir şey görmedim.</p>
               <time>08:40</time>
             </div>
             <div class="keys">
@@ -87,115 +216,81 @@
       </div>
     </section>
 
-    <!-- 2. NASIL ÇALIŞIR -->
-    <section class="statement" id="nasil">
-      <p class="eyebrow">Nasıl çalışır</p>
-      <h2 class="big">Önce kurallar.<br><span class="dim">Sonra yapay zekâ.</span></h2>
-      <p class="statement-sub">Nöbetçi birkaç dakikada bir nginx, SSH ve UFW loglarını okur. Bilinen saldırı kalıplarını
-        kural motoru yakalar; IP'yi nginx'te, istersen Cloudflare'in kenarında da banlar.</p>
-
-      <dl class="numbers">
-        <div><dt>Okur</dt><dd>nginx erişim ve hata logları, SSH girişleri, UFW kayıtları.</dd></div>
-        <div><dt>Yakalar</dt><dd>SSH kaba kuvvet, SQL enjeksiyonu, webshell ve dizin aşma denemeleri, saldırı araçları, tuzak adresler.</dd></div>
-        <div><dt>Banlar</dt><dd>nginx'te; istersen Cloudflare'de de. Ne zaman ve neden olduğunu sana yazar.</dd></div>
-      </dl>
-
-      <div class="log-line" aria-hidden="true">
-        <span class="ll-req" id="llReq">203.0.113.9 GET /wp-admin/ · sqlmap/1.8</span>
-        <span class="ll-arrow">→</span>
-        <span class="ll-out" id="llOut">saldırı aracı · banlandı</span>
-      </div>
-    </section>
-
-    <!-- 3. YAPAY ZEKÂ -->
-    <section class="statement" id="yapay-zeka">
-      <p class="eyebrow">Yapay zekâ</p>
-      <h2 class="big">Logları okur.<br><span class="dim">Sırlarını değil.</span></h2>
-      <p class="statement-sub">Kuralların kaçırabileceği şeyler için bir yapay zekâ katmanı logları özetler ve olağandışı
-        olanı işaretler. Loglar sunucudan çıkmadan önce IP'ler, e-postalar, parolalar ve anahtarlar maskelenir.
-        Yerel bir Ollama modeliyle hiçbir şey sunucudan çıkmaz.</p>
-
-      <div class="mask" aria-hidden="true">
-        <p><span class="m-k">from</span> <s>198.51.100.24</s><b>[ip]</b> <span class="m-k">user</span> <s>deniz@ornek.com</s><b>[e-posta]</b></p>
-        <p><span class="m-k">POST</span> /giris <span class="m-k">password=</span><s>hunter2</s><b>[gizli]</b> <span class="m-k">token=</span><s>eyJhbGciOi…</s><b>[gizli]</b></p>
-      </div>
-
-      <ul class="facts">
-        <li><b><span lang="en">Groq</span></b><span>bulutta hızlı yanıt veren seçenek</span></li>
-        <li><b><span lang="en">Ollama</span></b><span>kendi makinende çalışan yerel model; veri dışarı çıkmaz</span></li>
-        <li><b>OpenAI uyumlu</b><span>aynı arayüzü konuşan herhangi bir uç nokta</span></li>
-      </ul>
-    </section>
-
-    <!-- 4. TELEGRAM -->
-    <section class="statement" id="telegram">
-      <p class="eyebrow"><span lang="en">Telegram</span></p>
-      <h2 class="big">Panel yok.<br><span class="dim">Sohbet var.</span></h2>
-      <p class="statement-sub">Uyarılar cebine gelir, kararı sen verirsin. Bot yalnızca ban ve ban kaldırma gibi sabit bir
-        eylem kümesini çalıştırır; asla rastgele bir kabuk komutu değil.</p>
-
-      <ul class="facts wide">
-        <li><b>Onayla ya da reddet</b><span>uyarılar karar düğmeleriyle gelir; bot senin onayını bekler</span></li>
-        <li><b>Tek dokunuşla geri al</b><span>her banlanan IP'nin yanında bir “Ban kaldır” düğmesi</span></li>
-        <li><b>Düz Türkçe sor</b><span>“son bir saatte ne oldu?”, “bu IP'yi neden banladın?” salt okunur verilerle yanıtlanır</span></li>
-        <li><b>Günlük rapor</b><span>her gün tek mesajda özet</span></li>
-        <li><b>Türkçe ve İngilizce</b><span>mesajlar iki dilde</span></li>
-        <li><b><code>/audit</code></b><span>sunucu sıkılaştırma denetimi, puan ve nasıl düzeltileceği</span></li>
-      </ul>
-
-      <div class="audit" aria-label="Örnek /audit çıktısı">
-        <div class="audit-score"><span class="count" data-to="4">4</span><small>/ 7</small></div>
+    <!-- /AUDIT -->
+    <section class="section" id="audit">
+      <div class="audit glass">
+        <div class="audit-side">
+          <p class="eyebrow"><code>/audit</code></p>
+          <h3>Bekçinin bekçisi.</h3>
+          <p>Sunucunun sertleştirme durumunu puanlar, her eksik için nasıl düzeltileceğini yazar.</p>
+          <div class="audit-score"><span class="count" data-to="6">6</span><small>/ 9</small></div>
+        </div>
         <ul>
-          <li class="ok">SSH parola ile giriş kapalı</li>
-          <li class="bad">SSH root girişi açık <em>PermitRootLogin no</em></li>
-          <li class="ok">UFW etkin</li>
-          <li class="ok">Açık portlar: 22, 80, 443</li>
-          <li class="ok">SSL sertifikası 61 gün geçerli</li>
-          <li class="bad">4 güvenlik güncellemesi bekliyor <em>apt upgrade</em></li>
+          <li class="ok">SSH parola girişi kapalı</li>
+          <li class="bad">SSH root parola ile girebiliyor <em>PermitRootLogin no</em></li>
+          <li class="ok">Güvenlik duvarı (UFW) açık</li>
+          <li class="ok">Gereksiz açık port yok <small>TCP ve UDP</small></li>
+          <li class="ok">SSL sertifikaları 14 günden uzun geçerli</li>
+          <li class="bad">4 güvenlik güncellemesi bekliyor <em>apt-get upgrade</em></li>
           <li class="bad">nginx sürümünü gösteriyor <em>server_tokens off</em></li>
+          <li class="ok">Ban dosyası nginx'e dahil</li>
+          <li class="ok">config.env yalnızca root'a ait, 600</li>
         </ul>
       </div>
     </section>
 
-    <!-- 5. GÜVENLİK -->
-    <section class="wipe" id="guvenlik">
-      <div class="wipe-copy">
+    <!-- GÜVENLİK -->
+    <section class="section" id="guvenlik">
+      <div class="head center">
         <p class="eyebrow">Güvenlik</p>
-        <h2 class="big">Yalnızca sana cevap verir.<br><span class="dim">Yabancılara sessiz.</span></h2>
-        <p class="statement-sub">Bot yalnızca senin sohbet kimliğini dinler; başka biri yazarsa yanıt bile vermez.
+        <h2>Yalnızca sana cevap verir. <span class="dim">Yabancılara sessiz.</span></h2>
+        <p class="lead">Bot yalnızca senin sohbetini dinler; başka biri yazarsa yanıt bile vermez.
           Bir bekçinin kendisi de korunmalı.</p>
       </div>
-      <ul class="facts">
-        <li><b>Asla banlanmaz</b><span>beyaz liste, Cloudflare adresleri ve özel ağ aralıkları</span></li>
-        <li><b><code>600</code></b><span>yapılandırma dosyası yalnızca root tarafından okunur</span></li>
-        <li><b>Etiketli sürümler</b><span>güncelleme yalnızca sürüm etiketlerine; önce değişiklik listesi ve senin onayın, gerekirse geri alma</span></li>
+      <ul class="grid">
+        <li class="card glass tilt"><h3>Asla banlanmaz</h3><p>Beyaz liste, sunucunun kendi adresi, Cloudflare adresleri ve özel ağ aralıkları.</p></li>
+        <li class="card glass tilt"><h3>Yalnızca yönetici</h3><p>Grupta ban, güncelleme ve onay düğmeleri yalnızca <code>TELEGRAM_ADMIN_IDS</code> içindekilere çalışır.</p></li>
+        <li class="card glass tilt"><h3><code>600</code></h3><p>Yapılandırma dosyası yalnızca root'a ait; <code>nobetci check</code> sahibini ve iznini denetler.</p></li>
+        <li class="card glass tilt"><h3>Commit'e bağlı güncelleme</h3><p>Onay, gördüğün sürümün commit'ine bağlanır. Etiket taşınırsa hiçbir şey kurulmaz; başarısız kurulum geri alınır.</p></li>
+        <li class="card glass tilt"><h3>Kum havuzu</h3><p>Servisler systemd korumalarıyla çalışır. Ban dosyası kilitli yazılır; nginx testten geçmezse eski hâli geri gelir.</p></li>
+        <li class="card glass tilt"><h3>Cloudflare arkasında</h3><p>Gerçek ziyaretçi IP'si gelmiyorsa susmaz, seni uyarır ve çözümü söyler.</p></li>
       </ul>
     </section>
 
-    <!-- 6. FAIL2BAN -->
-    <section class="systems" id="fail2ban">
-      <p class="eyebrow">fail2ban</p>
-      <h2 class="big">Yerine değil. <span class="dim">Yanında.</span></h2>
-      <p class="statement-sub center">fail2ban işini iyi yapar; Nöbetçi onunla birlikte çalışabilir.
-        Üstüne yapay zekâ incelemesi, <span lang="en">Telegram</span>'dan yönetim, onay akışı ve sunucu denetimi ekler.</p>
-      <p class="caption">kurallar · yapay zekâ özeti · onay · /audit</p>
+    <!-- FAIL2BAN -->
+    <section class="section" id="fail2ban">
+      <div class="band glass">
+        <p class="eyebrow">fail2ban</p>
+        <h2>Yerine değil. <span class="dim">Yanında.</span></h2>
+        <p class="lead">fail2ban işini iyi yapar; Nöbetçi onunla birlikte çalışabilir. Üstüne yapay zekâ incelemesi,
+          <span lang="en">Telegram</span>'dan yönetim, onay akışı ve sunucu denetimi ekler.</p>
+      </div>
     </section>
 
-    <!-- 7. KURULUM -->
-    <section class="install" id="kurulum">
-      <h2 class="big">Nöbeti devral.</h2>
-      <div class="install-grid">
-        <div class="cmd">
-          <p class="cmd-os">1. Kur <small>Ubuntu / Debian · nginx · Python 3.10+</small></p>
+    <!-- KURULUM -->
+    <section class="section" id="kurulum">
+      <div class="head center">
+        <p class="eyebrow">Kurulum</p>
+        <h2>Nöbeti devral.</h2>
+        <p class="lead">Ubuntu / Debian · nginx · Python 3.10+ · tek bağımlılık, hash ile sabit.</p>
+      </div>
+      <div class="install">
+        <div class="cmd glass">
+          <p class="cmd-step">1 · Kur</p>
           <pre><code>git clone https://github.com/efefdev/nobetci
 cd nobetci
 sudo python3 install.py</code></pre>
           <button class="copy" data-copy="git clone https://github.com/efefdev/nobetci && cd nobetci && sudo python3 install.py">Kopyala</button>
         </div>
-        <div class="cmd">
-          <p class="cmd-os">2. Ayarla <small>bot anahtarı, sohbet kimliği, model</small></p>
+        <div class="cmd glass">
+          <p class="cmd-step">2 · Ayarla <small>bot anahtarı, sohbet kimliği, model</small></p>
           <pre><code>sudo nano /etc/nobetci/config.env</code></pre>
           <button class="copy" data-copy="sudo nano /etc/nobetci/config.env">Kopyala</button>
+        </div>
+        <div class="cmd glass">
+          <p class="cmd-step">3 · Kontrol et <small>ayarlar, model, nginx, gerçek IP</small></p>
+          <pre><code>sudo nobetci check</code></pre>
+          <button class="copy" data-copy="sudo nobetci check">Kopyala</button>
         </div>
       </div>
       <p class="fine">Nöbetçi bir yardımcıdır, garanti değil. Her saldırıyı yakalayamaz, yapay zekâ yanılabilir;
@@ -205,13 +300,15 @@ sudo python3 install.py</code></pre>
   </main>
 
   <footer class="footer">
-    <div class="footer-in">
-      <a class="brand" href="#ust"><img src="img/nobetci-logo.svg" alt="" width="22" height="22">Nöbetçi</a>
-      <p>Açık kaynak · <a href="https://github.com/efefdev/nobetci/blob/main/LICENSE" rel="noopener">MIT lisansı</a> · olduğu gibi sunulur, garanti verilmez</p>
+    <div class="footer-in glass">
+      <a class="brand" href="#ust"><img src="img/nobetci-icon-96.webp" alt="" width="24" height="24">Nöbetçi</a>
+      <p><a href="https://github.com/efefdev/nobetci/releases/tag/v2.0.4" rel="noopener">v2.0.4</a> · Açık kaynak ·
+        <a href="https://github.com/efefdev/nobetci/blob/main/LICENSE" rel="noopener">MIT lisansı</a> · olduğu gibi sunulur, garanti verilmez</p>
       <p class="footer-links"><a href="https://github.com/efefdev/nobetci" rel="noopener">GitHub</a><a href="https://efef.dev" rel="noopener">efef.dev</a></p>
     </div>
   </footer>
 
+  <script src="gl.js" defer></script>
   <script src="main.js" defer></script>
 </body>
 </html>
