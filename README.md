@@ -6,7 +6,7 @@
 
 <p align="center">
   <b>A self-hosted watchman for Linux servers running nginx, controlled from Telegram.</b><br>
-  <a href="https://nobetci.efef.dev">nobetci.efef.dev</a> · <a href="#türkçe">Türkçe</a> · MIT
+  <a href="https://nobetci.efef.dev">nobetci.efef.dev</a> · MIT
 </p>
 
 nobetci ("the one on watch" in Turkish) reads your nginx, SSH and firewall logs every three minutes. A rule engine
@@ -208,48 +208,5 @@ alerts, and for the resilience design and failure-scenario tests behind `nobetci
 nobetci helps; it does not guarantee security. Try it on a staging server first, keep backups, and keep SSH access
 that does not depend on the web server. You use it at your own risk.
 
-Contact: [efealtintas.com](https://efealtintas.com) · [hi@efealtintas.com](mailto:hi@efealtintas.com) · License: MIT
+Contact: [efef.dev](https://efef.dev) · [hi@efef.dev](mailto:hi@efef.dev) · License: MIT
 
----
-
-## Türkçe
-
-**nobetci**, nginx çalıştıran Linux sunucular için kendi sunucunda çalışan ve Telegram'dan yönetilen bir nöbetçi.
-
-Üç dakikada bir nginx, SSH ve güvenlik duvarı loglarını okur. Kural motoru SSH kaba kuvvet denemelerini, SQL
-enjeksiyonunu, webshell aramalarını, dizin aşmayı, saldırı araçlarını ve tuzak adreslere gelen istekleri yakalar;
-IP'yi nginx'te, istersen Cloudflare'in kenarında da banlar. Yapay zekâ katmanı kuralların kaçırdıklarına bakar.
-Uyarılar Telegram'a gelir: banı düğmeyle onaylar ya da geri alırsın, bota ne olduğunu düz Türkçe sorabilirsin.
-fail2ban'in yerine değil, yanında çalışır.
-
-**Öne çıkanlar:** IP bazlı kural motoru · nginx'in gördüğü biçimle karşılaştırılan tuzak adresler · Onayla/Reddet
-düğmeleri (düğmeler komut değil sabit eylem taşır) · `/banlist`'te IP başına *Kaldır*, her banda *Geri al* · esnek
-süreler (`30dk`, `6s`, `7g`, `2hf`, `kalici`) · komut dışındaki mesajlara yapay zekânın salt okunur cevabı · Groq,
-yerel Ollama ya da HTTPS üzerinden OpenAI uyumlu uç nokta · loglar dışarı çıkmadan maskelenir · `/audit`
-sertleştirme denetimi · günlük rapor ve otomatik ban kaldırma · onaylanan commit'e bağlı, başarısız olursa kendini
-geri alan güncelleme · grupta yalnızca `TELEGRAM_ADMIN_IDS` yetkili.
-
-### Kurulum
-
-```bash
-git clone https://github.com/efefdev/nobetci.git
-cd nobetci
-sudo python3 install.py
-```
-
-1. `/etc/nobetci/config.env` dosyasını doldur: en az `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `SERVER_IP`.
-2. **Ban listesini nginx'e dahil et.** Korumak istediğin her `server { }` bloğuna ekle:
-   `include /etc/nginx/snippets/blocked-ips.conf;` Bu satır yoksa banlar dosyaya yazılır ama işe yaramaz;
-   `nobetci check` ve `/status` seni uyarır.
-3. Cloudflare arkasındaysan gerçek ziyaretçi IP'si için: `sudo systemctl enable --now nobetci-cloudflare-ips.timer`
-4. `sudo nobetci check`, ardından bota `/help` yaz.
-
-Kurulumu tekrar çalıştırmak güvenli: mevcut config'in üzerine yazılmaz, yalnızca yeni ayarlar eklenir.
-
-**1.x'ten geçiş:** eski klonunda bir kez `git pull && sudo python3 install.py` çalıştır. Config, veritabanı ve
-banlar korunur, eski `soc-*` betikleri ve servis kaldırılır. Sonrasında güncellemeler için `/update` kullan.
-
-### Sorumluluk reddi
-
-nobetci güvenliğe yardım eder, garanti vermez. Önce test sunucusunda dene, yedek al, web sunucusuna bağlı olmayan
-bir SSH erişimin olsun. Kullanım sorumluluğu sana aittir.
