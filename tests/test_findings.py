@@ -225,7 +225,7 @@ class PipelineDeliveryTest(TempDirMixin, unittest.TestCase):
         db.init(self.config["DB_PATH"])
         with open(self.config["NGINX_ACCESS_LOG"], "w") as f:
             for i in range(15):
-                f.write(access_line(f"45.33.4.{i + 1}", "GET /.env HTTP/1.1") + "\n")
+                f.write(access_line(f"45.33.4.{i + 1}", "GET /.env HTTP/1.1", agent="curl/8.5.0") + "\n")
         sent = []
         with mock.patch("nobetci.pipeline.Telegram") as tg, mock.patch("nobetci.logs.journal", return_value=[]):
             tg.return_value.send.side_effect = lambda text, buttons=None: sent.append(text) or 1

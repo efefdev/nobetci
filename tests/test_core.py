@@ -124,7 +124,8 @@ class RulesTest(unittest.TestCase):
         self.assertIn("PATH_TRAVERSAL", [d.rule_id for d in self.detect(access=[line])])
 
     def test_trap_bans_even_444(self):
-        found = self.detect(access=[access_line("45.33.1.5", "GET /.env HTTP/1.1", status=444)])
+        found = self.detect(access=[access_line("45.33.1.5", "GET /.env HTTP/1.1", status=444,
+                                                agent="curl/8.5.0")])
         self.assertIn(("TRAP", "BAN"), [(d.rule_id, d.action) for d in found])
 
     def test_scanner_by_user_agent(self):

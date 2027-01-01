@@ -75,6 +75,8 @@ TEXTS = {
         "rules_more": "+{n} kural uyarısı daha (banlar uygulandı). Ayrıntı: /threats, /banlist",
         "analyze_ai_note": "<i>🤖 Yapay zeka yorumu, doğrulanmadı.</i>",
         "alert_proposal": "Öneri: <code>{ip}</code> adresini {d} banla.",
+        "alert_cross_site": "ℹ️ Otomatik banlanmadı: istek bir tarayıcıdan gelmiş olabilir. Başka bir sitedeki "
+                            "bağlantı ya da görsel, ziyaretçiye haberi olmadan bu isteği yaptırabilir.",
         "alert_auto": "Otomatik banlandı: <code>{ip}</code> ({d}).",
         "pending_gone": "Bu öneri artık geçerli değil.",
         "pending_rejected": "Reddedildi.",
@@ -173,6 +175,8 @@ TEXTS = {
         "rules_more": "+{n} more rule alerts (bans were applied). Details: /threats, /banlist",
         "analyze_ai_note": "<i>🤖 AI opinion, unverified.</i>",
         "alert_proposal": "Suggestion: ban <code>{ip}</code> for {d}.",
+        "alert_cross_site": "ℹ️ Not banned automatically: a browser may have sent this. A link or image on another "
+                            "site can make a visitor request it without knowing.",
         "alert_auto": "Banned automatically: <code>{ip}</code> ({d}).",
         "pending_gone": "This suggestion is no longer valid.",
         "pending_rejected": "Rejected.",

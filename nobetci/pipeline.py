@@ -115,7 +115,8 @@ def _run(config, quiet):
         alerts.append((t("warn_proxied", n=len(batch.proxied)), None))
     banned = set()
     rule_alerts = []
-    for d in detections:
+    # Bans first: an IP that is banned anyway needs no proposal
+    for d in sorted(detections, key=lambda d: d.action != "BAN"):
         emoji = SEVERITY_EMOJI.get(d.severity, "ℹ️")
         head = t("alert_rule", emoji=emoji, name=d.name, description=f"{d.ip} · {t('times', n=d.count)}\n{d.sample}")
         if d.action == "BAN":
@@ -127,12 +128,22 @@ def _run(config, quiet):
                 rule_alerts.append((text, [[button(t("btn_undo"), f"u:{d.ip}")]]))
         elif d.action == "ASK" and d.ip not in banned and actions.protection.bannable(d.ip):
             banned.add(d.ip)  # one proposal per IP per run
-            pending = actions.propose("ban", d.ip, d.name, duration=str(int(d.ban.total_seconds())))
+            seconds = int(d.ban.total_seconds())
+            if actions.has_open_ban_proposal(d.ip, seconds):
+                continue
+            pending = actions.propose("ban", d.ip, d.name, duration=str(seconds))
             text = head + "\n\n" + t("alert_proposal", ip=d.ip, d=humanize(d.ban, t))
+            if d.cross_site:
+                text += "\n\n" + t("alert_cross_site")
             rule_alerts.append((text, [[button(t("btn_approve"), f"ok:{pending}"),
                                         button(t("btn_reject"), f"no:{pending}")]]))
-    # Bans and proposals all happen; only the messages are capped, so a flood cannot bury the chat
+    # Every ban happens; only the messages are capped, so a flood cannot bury the chat
     alerts += rule_alerts[:RULE_ALERTS_PER_RUN]
+    for _, buttons in rule_alerts[RULE_ALERTS_PER_RUN:]:
+        kind, _, value = buttons[0][0]["callback_data"].partition(":")
+        if kind == "ok":
+            # Nobody will see this proposal, so it must not silence the next one for the same IP
+            actions.take_pending(int(value), "expired")
     if len(rule_alerts) > RULE_ALERTS_PER_RUN:
         alerts.append((t("rules_more", n=len(rule_alerts) - RULE_ALERTS_PER_RUN), None))
 

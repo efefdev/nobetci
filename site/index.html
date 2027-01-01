@@ -133,7 +133,8 @@
         </table>
       </div>
       <p class="note">Trap URLs are compared the way nginx sees them, so <code>//.env</code> and
-        <code>/a/../.env</code> are caught too. The attack tool rule only looks at the user agent, so its ban is short.</p>
+        <code>/a/../.env</code> are caught too. The attack tool rule only looks at the user agent, so its ban is short. If a browser may have sent a web request, nobetci asks
+        before banning, so a link on another site cannot get your visitors banned.</p>
     </section>
 
     <!-- AI -->

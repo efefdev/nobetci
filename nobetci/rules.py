@@ -1,6 +1,11 @@
 """
 Rule engine. Every rule is evaluated per source IP, so every detection knows
 whom it is about, and the ban decision never relies on the AI.
+
+A web request alone does not prove that its sender meant it: an image or link
+on any other site makes a visitor's browser ask this server for /.env. Requests
+a browser could have sent are therefore never banned automatically, only
+proposed in Telegram. The referrer would not settle it, as that page can hide it.
 """
 import posixpath
 import re
@@ -24,6 +29,19 @@ _ESCAPE = re.compile(r'\\(x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|["\\/nrtbf])')
 _SSH_FROM_PORT = re.compile(rf"from ({IP_PATTERN}) port \d+")
 _SSH_FROM = re.compile(rf"from ({IP_PATTERN})")
 _UFW_SRC = re.compile(rf"SRC=({IP_PATTERN})")
+# Clients that follow links or load images somebody else chose: browsers, apps,
+# crawlers and link previews. A page cannot change the user agent of its visitors
+_FOLLOWS_LINKS = re.compile(
+    r"mozilla/|opera/|dalvik/|okhttp|cfnetwork|bot\b|crawl|spider|preview|externalhit|whatsapp", re.IGNORECASE)
+# OPTIONS too: it is the preflight a browser sends before it refuses any other method
+_CROSS_SITE_METHODS = {"GET", "HEAD", "POST", "OPTIONS"}
+# A cmd= parameter is ordinary on many sites, so its value has to look like a shell command.
+# The repeats are bounded: a crafted request line must not slow the run down
+_SHELL_VALUE = (
+    r"(?:[^&\s]{0,64}[;|`(]\s{0,8})?(?:/\S{0,64}/)?"
+    r"(?:(?:id|whoami|uname|ls|ifconfig|ipconfig|netstat)(?=[\s;|&)`]|$)|"
+    r"(?:cat|type|head|tail|echo|find|ping|nslookup|curl|wget|nc|ncat|netcat|bash|sh|cmd|powershell|pwsh|certutil|"
+    r"python[\d.]*|perl|php|ruby|rm|chmod)(?:\.exe)?\s+(?!HTTP/))")
 
 
 @dataclass
@@ -50,7 +68,7 @@ RULES = [
     Rule("SQL_INJECTION", "SQL injection", "CRITICAL", "access",
          r"(union(\s|/\*.*?\*/)+select|'\s*or\s*'?1'?\s*=\s*'?1|drop\s+table|information_schema|sleep\(\d|benchmark\()", 1, "BAN", "7d"),
     Rule("WEBSHELL", "Webshell probe", "CRITICAL", "access",
-         r"(/shell\.php|[?&](cmd|exec)=|system\(|passthru\(|/c99\.php|/r57\.php|/webshell)", 1, "BAN", "90d"),
+         rf"(/shell\.php|[?&](cmd|exec)={_SHELL_VALUE}|system\(|passthru\(|/c99\.php|/r57\.php|/webshell)", 1, "BAN", "90d"),
     Rule("PATH_TRAVERSAL", "Path traversal", "HIGH", "access",
          r"((\.\./){2,}|(\.\.\\){2,}|/etc/passwd|/proc/self/environ)", 1, "BAN", "7d"),
     # Only the user agent: one hit may be a whole NAT, so the ban is short
@@ -79,6 +97,7 @@ class Detection:
     action: str
     ban: timedelta | None
     sample: str
+    cross_site: bool = False  # would be a ban, but another site may have caused every request
 
 
 def decode(text):
@@ -100,8 +119,25 @@ def parse_access(line):
     m = _ACCESS.match(line) or _ACCESS_LENIENT.match(line)
     if not m:
         return None
-    return {"ip": m.group(1), "request": decode(unescape(m.group(2))), "status": m.group(3),
-            "agent": unescape(m.group(5) or ""), "line": line}
+    raw = unescape(m.group(2))
+    agent = None if m.group(5) is None else unescape(m.group(5))
+    return {"ip": m.group(1), "request": decode(raw), "status": m.group(3),
+            "agent": agent or "", "line": line, "cross_site": may_be_cross_site(raw, agent)}
+
+
+def may_be_cross_site(raw, agent):
+    """Could a page on another site have made its visitor send this request?
+
+    raw is the request line before percent-decoding; agent is None if the log does not record it.
+    """
+    method, _, target = raw.partition(" ")
+    if method not in _CROSS_SITE_METHODS:
+        return False
+    # Browsers resolve . and .. segments, also written as %2e, before they send anything
+    path = re.split(r"[?# ]", target, maxsplit=1)[0]
+    if any(re.sub("%2e", ".", part, flags=re.IGNORECASE) in (".", "..") for part in re.split(r"[/\\]", path)):
+        return False
+    return agent is None or bool(_FOLLOWS_LINKS.search(agent))
 
 
 def normalize_path(target):
@@ -148,6 +184,7 @@ def ssh_source(line):
 def apply(logs, config):
     """Return detections for this batch of logs."""
     counts = defaultdict(lambda: [0, ""])
+    deliberate = defaultdict(int)  # the hits among them that no other site can have caused
     trap, trap_paths = trap_rule(config)
     access = [a for a in (parse_access(l) for l in logs.access) if a]
 
@@ -158,6 +195,8 @@ def apply(logs, config):
                     hit = counts[(rule.id, entry["ip"])]
                     hit[0] += 1
                     hit[1] = hit[1] or entry["request"][:200]
+                    # A tool that names itself in the user agent is no visitor's browser
+                    deliberate[(rule.id, entry["ip"])] += rule.field == "agent" or not entry["cross_site"]
         else:
             lines = logs.auth if rule.source == "auth" else logs.firewall
             for line in lines:
@@ -180,6 +219,7 @@ def apply(logs, config):
                 hit = counts[("TRAP", entry["ip"])]
                 hit[0] += 1
                 hit[1] = hit[1] or entry["request"][:200]
+                deliberate[("TRAP", entry["ip"])] += not entry["cross_site"]
 
     by_id = {r.id: r for r in RULES}
     if trap:
@@ -189,8 +229,11 @@ def apply(logs, config):
         rule = by_id[rule_id]
         if count < rule.threshold or parse_ip(ip) is None:
             continue
-        detections.append(Detection(rule.id, rule.name, rule.severity, ip, count, rule.action,
-                                    parse_duration(rule.ban) if rule.action != "LOG" else None, sample))
+        cross_site = (rule.action == "BAN" and rule.source == "access"
+                      and deliberate[(rule_id, ip)] < rule.threshold)
+        detections.append(Detection(rule.id, rule.name, rule.severity, ip, count,
+                                    "ASK" if cross_site else rule.action,
+                                    parse_duration(rule.ban) if rule.action != "LOG" else None, sample, cross_site))
     detections.sort(key=lambda d: (-SEVERITY_ORDER.index(d.severity), -d.count))
     return detections
 

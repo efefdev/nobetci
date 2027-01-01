@@ -27,10 +27,11 @@ It works alongside fail2ban, not instead of it.
 ## Features
 
 - **Rule engine, per IP.** Every detection knows its source IP, and only the rule engine can ban.
-- **Trap URLs.** Paths no real visitor asks for (`/.env`, `/.git/config` …) ban at once. They are compared the way
-  nginx resolves them, so `//.env` or `/a/../.env` cannot slip past.
-- **Approval flow.** Detections that could be false alarms (XSS, sensitive-file probes, request floods) arrive with
-  *Approve / Reject* buttons. A button carries a fixed action, never a shell command.
+- **Trap URLs.** Paths no real visitor asks for (`/.env`, `/.git/config` …) ban a scanner at once. They are compared
+  the way nginx resolves them, so `//.env` or `/a/../.env` cannot slip past.
+- **Approval flow.** Detections that could be false alarms (XSS, sensitive-file probes, request floods, and any attack
+  [a browser may have been tricked into sending](#bans-and-browsers)) arrive with *Approve / Reject* buttons. A button
+  carries a fixed action, never a shell command.
 - **Telegram control.** `/status`, `/log`, `/banlist` with per-IP *Unban* buttons, `/ban` with flexible durations
   (`30m`, `6h`, `7d`, `2w`, `permanent`, or Turkish `30dk`, `6s`, `7g`, `2hf`, `kalici`), *Undo* on every ban,
   messages in English or Turkish.
@@ -106,18 +107,33 @@ Timers: `nobetci analyze` every 3 minutes, `nobetci expire` every 30 minutes, `n
 |---|---|---|
 | SSH brute force | 5 failed passwords | ban 7 days |
 | SSH invalid user | 3 attempts | ban 1 day |
-| SQL injection | 1 request | ban 7 days |
-| Webshell probe | 1 request | ban 90 days |
-| Path traversal | 1 request | ban 7 days |
-| Trap URL (`TRAP_PATHS`) | 1 request | ban 30 days (`TRAP_BAN`) |
+| SQL injection | 1 request | ban 7 days \* |
+| Webshell probe | 1 request | ban 90 days \* |
+| Path traversal | 1 request | ban 7 days \* |
+| Trap URL (`TRAP_PATHS`) | 1 request | ban 30 days (`TRAP_BAN`) \* |
 | Attack tool (user agent) | 1 request | ban 1 day |
 | XSS attempt | 1 request | ask, 1 day |
 | Sensitive file probe | 3 requests | ask, 7 days |
 | Request flood | 300 requests | ask, 1 day |
 | Port scan (UFW) | 50 packets | log only |
 
+\* Automatic only if a browser could not have sent the request; otherwise it asks. See below.
+
 Thresholds count per IP within one run. The attack tool rule only looks at the user agent, so its ban is short:
 one hit may be a whole NAT. All rules live in [`nobetci/rules.py`](nobetci/rules.py).
+
+### Bans and browsers
+
+Any web page can contain `<img src="https://your-site.example/.env">`. Everyone who opens it then requests your trap
+URL from their own IP, without knowing. Banning on that request would let a stranger lock out your visitors.
+
+So a web request bans automatically only when another site cannot have caused it: the user agent is not a browser,
+app, crawler or link preview, or the request is one browsers do not send across sites (a raw `/../` in the path, or a
+method such as `PROPFIND`). Everything else becomes a proposal in Telegram, and an open proposal is not repeated. The
+referrer is not used as proof, because the other page can hide it.
+
+The price: a scanner that pretends to be a browser waits for your approval instead of being banned at once. If your
+access log has no user agent (nginx's default `combined` format has it), these rules always ask.
 
 ## Configuration
 
@@ -165,6 +181,8 @@ and the result is reported in Telegram.
 - Telegram can trigger a fixed set of actions (ban, unban, update, roll back), never a shell command.
 - Logs are attacker-controlled. They are masked before leaving the server, and any `<` `>` in them is replaced so
   they cannot forge prompt sections. In chat, attacker-writable data sits in a separate *untrusted* section.
+- A request another site could have caused is never enough for an automatic ban, so a link or image elsewhere cannot
+  get your visitors, search engines or link previews banned.
 - The AI cannot cause a ban. Its alerts are labelled as unverified opinions, at most three per run, and any line it
   writes that contains a command or a link is not shown.
 - The ban list is changed under a lock shared by the bot, the timers and the CLI. nginx is tested and reloaded after

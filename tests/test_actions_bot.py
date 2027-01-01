@@ -147,7 +147,7 @@ class PipelineTest(TempDirMixin, unittest.TestCase):
         from nobetci import pipeline
         config = make_config(self.tmp)
         with open(config["NGINX_ACCESS_LOG"], "w") as f:
-            f.write(access_line("45.33.1.9", "GET /.env HTTP/1.1", status=444) + "\n")
+            f.write(access_line("45.33.1.9", "GET /.env HTTP/1.1", status=444, agent="curl/8.5.0") + "\n")
             f.write(access_line("8.8.4.4", "GET /.env HTTP/1.1") + "\n")  # our own IP: ignored
         sent = []
         with mock.patch("nobetci.pipeline.Telegram") as tg, mock.patch("nobetci.logs.journal", return_value=[]):

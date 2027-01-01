@@ -202,6 +202,14 @@ class Actions:
                  action, target, duration))
             return cur.lastrowid
 
+    def has_open_ban_proposal(self, ip, seconds):
+        """Is a proposal to ban this IP for at least that long still waiting for an answer?"""
+        with db.connect(self.db_path) as conn:
+            return conn.execute(
+                "SELECT 1 FROM pending_commands WHERE status='pending' AND action='ban' AND target=?"
+                " AND CAST(duration AS INTEGER) >= ? AND timestamp > ?",
+                (ip, seconds, (datetime.now() - PENDING_TTL).strftime(db.TIME_FMT))).fetchone() is not None
+
     def take_pending(self, pending_id, status):
         """Atomically move a pending proposal to status; returns it or None."""
         with db.connect(self.db_path) as conn:
